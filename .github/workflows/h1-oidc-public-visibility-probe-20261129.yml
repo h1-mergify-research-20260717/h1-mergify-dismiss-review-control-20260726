@@ -1,0 +1,29 @@
+name: H1 OIDC Public Visibility Probe 20261129
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Public visibility probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          oidc_json=$(curl -fsS -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=https%3A%2F%2Fapi.mergify.com")
+          id_token=$(jq -r ".value" <<<"$oidc_json")
+          payload=$(jq -n --arg id_token "$id_token" "{id_token:\$id_token}")
+          exchange=$(curl -fsS -X POST "https://api.mergify.com/v1/ci/oidc/exchange" -H "Content-Type: application/json" -H "Mergify-Version: 2026-11-20" --data-binary "$payload")
+          token=$(jq -r ".token" <<<"$exchange")
+          echo "::add-mask::$token"
+          status=$(curl -sS -o /tmp/h1-public.json -w "%{http_code}" -X PUT "https://api.mergify.com/v1/repos/h1-mergify-research-20260717/h1-mergify-dismiss-review-control-20260726/merge-queue/pause" -H "Authorization: Bearer ${token}" -H "Mergify-Version: 2026-11-20" -H "Content-Type: application/json" --data '{"reason":"H1 public visibility probe 20261129"}')
+          error=$(jq -r ".error_code // \"none\"" /tmp/h1-public.json 2>/dev/null || echo non_json)
+          echo "public_pause_status=${status} public_pause_error=${error}"
+          if [[ "$status" == "200" ]]; then curl -sS -o /dev/null -X DELETE "https://api.mergify.com/v1/repos/h1-mergify-research-20260717/h1-mergify-dismiss-review-control-20260726/merge-queue/pause" -H "Authorization: Bearer ${token}" -H "Mergify-Version: 2026-11-20"; fi
+          rm -f /tmp/h1-public.json
+          [[ "$status" == "403" ]]
